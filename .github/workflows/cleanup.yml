@@ -1,0 +1,57 @@
+name: Keep Latest Two ZIPs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.zip'
+      - '.github/workflows/cleanup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zip-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find and delete old ZIPs
+        shell: bash
+        run: |
+          mapfile -t files < <(
+            git ls-files |
+            grep -Ei '^[^/]+\.zip$' |
+            sort -Vr
+          )
+
+          echo "Found ${#files[@]} ZIP files"
+
+          printf '%s\n' "${files[@]}"
+
+          for ((i=0; i<${#files[@]}; i++)); do
+            if (( i < 2 )); then
+              echo "KEEPING: ${files[i]}"
+            else
+              echo "DELETING: ${files[i]}"
+              git rm -- "${files[i]}"
+            fi
+          done
+
+      - name: Save changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Cleanup old ZIP versions"
+            git push origin HEAD:main
+          else
+            echo "Nothing to delete"
+          fi
