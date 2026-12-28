@@ -1,16 +1,72 @@
-mkdir -p public
+name: Deploy MindRoom
 
-ZIP=$(ls -1 MindRoom_V*.zip |
-  sed -E 's/^MindRoom_V([0-9.]+)_.*/\1 &/' |
-  sort -k1,1V |
-  tail -n 1 |
-  cut -d' ' -f2-)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
-echo "DEPLOYING: $ZIP"
+permissions:
+  contents: read
+  pages: write
+  id-token: write
 
-unzip -o "$ZIP" -d public
-touch public/.nojekyll
-test -f public/index.html
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
-echo "$ZIP" > public/version.txt
-grep -o '<title>[^<]*</title>' public/index.html
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract latest game
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import zipfile
+
+          versions = []
+          for path in pathlib.Path('.').glob('*.zip'):
+              match = re.match(
+                  r'MindRoom_V(\d+(?:\.\d+)*)',
+                  path.name, re.I
+              )
+              if match:
+                  version = tuple(map(int, match[1].split('.')))
+                  versions.append((version, path))
+
+          if not versions:
+              raise SystemExit("No MindRoom ZIP files found")
+
+          version, latest = max(versions)
+          print("DEPLOYING:", latest.name)
+
+          public = pathlib.Path('public')
+          public.mkdir(exist_ok=True)
+
+          with zipfile.ZipFile(latest) as archive:
+              archive.extractall(public)
+
+          if not (public / 'index.html').is_file():
+              raise SystemExit("ZIP missing root index.html")
+
+          (public / '.nojekyll').touch()
+          (public / 'version.txt').write_text(latest.name)
+          PY
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
