@@ -1,0 +1,56 @@
+name: Keep Latest Two Game Versions
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'MindRoom_V*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mindroom-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Remove old versions
+        shell: bash
+        run: |
+          mapfile -t files < <(
+            find . -maxdepth 1 -type f \
+              -name 'MindRoom_V*.zip' |
+            sort -Vr
+          )
+
+          echo "Keeping latest two versions"
+
+          for ((i=0; i<${#files[@]}; i++)); do
+            if (( i < 2 )); then
+              echo "Keeping: ${files[i]}"
+            else
+              echo "Deleting: ${files[i]}"
+              git rm -- "${files[i]}"
+            fi
+          done
+
+      - name: Commit cleanup
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove old game versions"
+            git push
+          else
+            echo "No cleanup needed"
+          fi
