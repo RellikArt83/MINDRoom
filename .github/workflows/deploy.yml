@@ -1,37 +1,16 @@
+mkdir -p public
 
-name: Deploy MindRoom
+ZIP=$(ls -1 MindRoom_V*.zip |
+  sed -E 's/^MindRoom_V([0-9.]+)_.*/\1 &/' |
+  sort -k1,1V |
+  tail -n 1 |
+  cut -d' ' -f2-)
 
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
+echo "DEPLOYING: $ZIP"
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+unzip -o "$ZIP" -d public
+touch public/.nojekyll
+test -f public/index.html
 
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment: github-pages
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Extract ZIP
-        run: |
-          mkdir -p public
-          ZIP=$(ls -1v *.zip | tail -n 1)
-          unzip -o "$ZIP" -d public
-          touch public/.nojekyll
-          test -f public/index.html
-
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
-
-      - uses: actions/deploy-pages@v4
+echo "$ZIP" > public/version.txt
+grep -o '<title>[^<]*</title>' public/index.html
