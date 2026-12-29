@@ -1,19 +1,10 @@
-name: Keep Latest Two ZIPs
+name: Cleanup Old MindRoom Versions
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '**.zip'
-      - '.github/workflows/cleanup.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
-
-concurrency:
-  group: zip-cleanup
-  cancel-in-progress: false
 
 jobs:
   cleanup:
@@ -22,36 +13,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find and delete old ZIPs
-        shell: bash
+      - name: Keep newest two versions
         run: |
-          mapfile -t files < <(
-            git ls-files |
-            grep -Ei '^[^/]+\.zip$' |
-            sort -Vr
-          )
+          python3 <<'PY'
+          import re
+          from pathlib import Path
 
-          echo "Found ${#files[@]} ZIP files"
+          versions = []
 
-          printf '%s\n' "${files[@]}"
+          for p in Path(".").glob("*.zip"):
+              m = re.match(
+                  r"MindRoom_V(\d+(?:\.\d+)*)(?:_|\.zip$)",
+                  p.name,
+                  re.IGNORECASE
+              )
+              if m:
+                  version = tuple(map(int, m.group(1).split(".")))
+                  versions.append((version, p))
 
-          for ((i=0; i<${#files[@]}; i++)); do
-            if (( i < 2 )); then
-              echo "KEEPING: ${files[i]}"
-            else
-              echo "DELETING: ${files[i]}"
-              git rm -- "${files[i]}"
-            fi
-          done
+          versions.sort(reverse=True)
 
-      - name: Save changes
+          for version, p in versions[:2]:
+              print("KEEP:", p.name)
+
+          for version, p in versions[2:]:
+              print("DELETE:", p.name)
+              p.unlink()
+          PY
+
+      - name: Commit cleanup
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -u
           if ! git diff --cached --quiet; then
-            git commit -m "Cleanup old ZIP versions"
-            git push origin HEAD:main
-          else
-            echo "Nothing to delete"
+            git commit -m "Remove old MindRoom versions"
+            git push
           fi
